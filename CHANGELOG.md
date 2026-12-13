@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0
+
+- **DSH 0.3.0 line supported.** The `dsh-tools` peer range widens to
+  `<0.4.0-0`. `defineTool` is still exported from `dsh-tools/schema`,
+  `ctx.tools.register(tool)` keeps its one-argument form, and `ToolDefinition`
+  still carries `parameters`, `output.schema` and `execute`, so no code change
+  was needed. Typecheck, the 42-test suite and the build pass against
+  `0.3.0-rc.1`.
+
 ## 0.10.4
 
 - **Native PNG now actually works.** The previous implementation called

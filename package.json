@@ -1,6 +1,6 @@
 {
   "name": "dsh-penpot-plugin",
-  "version": "0.10.4",
+  "version": "0.11.0",
   "description": "Penpot for DeepSeek Harness — inspect designs, draw frames, text, images and groups, audit accessibility, read components and prototypes, preview frames, manage files and export/import .penpot archives over HTTP RPC.",
   "type": "module",
   "main": "lib/index.js",
@@ -47,11 +47,11 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-tools": ">=0.1.0-rc.6 <0.3.0-0"
+    "@deepseek-ai/dsh-tools": ">=0.1.0-rc.6 <0.4.0-0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.5",
-    "@deepseek-ai/dsh-tools": "0.2.1-rc.2",
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
     "vitest": "^4.1.10"
