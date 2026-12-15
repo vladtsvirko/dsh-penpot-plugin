@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.1
+
+- **Tool cancellation.** Every tool execution now carries `exec.signal` through
+  an AsyncLocalStorage context into the HTTP backend and both browser
+  renderers. An aborted call aborts in-flight Penpot requests, kills a running
+  preview/native Chrome, and is refused before a body starts. Covered by tests
+  for fetch signal forwarding, a cancelled HTTP tool call, and already-aborted
+  browser renders.
+- **Compatibility.** Typecheck, 47 tests and build pass on DSH `0.3.0-rc.2`.
+
 ## 0.11.0
 
 - **DSH 0.3.0 line supported.** The `dsh-tools` peer range widens to

@@ -6,6 +6,7 @@ releases; every row states what was actually exercised.
 
 | Plugin | DSH | Penpot | Status | Notes |
 |---|---|---|---|---|
+| 0.11.1 | `>=0.1.0-rc.6 <0.4.0-0` | 2.18.6 | DSH 0.3.0-rc.2: typecheck, 47 tests and build pass; tool executions honor `exec.signal` — HTTP backend calls abort and preview/native Chrome renders stop | no peer change; 47 tests |
 | 0.11.0 | `>=0.1.0-rc.6 <0.4.0-0` | 2.18.6 | DSH 0.3.0-rc.1: peer range widened; typecheck, 42 tests and build pass; VM mount with the API unconfigured | no code change; `defineTool`/`register` keep their shape |
 | 0.10.4 | `>=0.1.0-rc.6 <0.3.0-0` | 2.18.6 | live native PNG: DSH login, Penpot render page, Chrome CDP screenshot, 780×1688; no asset proxy needed; 0.10.3 features | replaces the exporter-resource path with a direct render-page screenshot; requires browserPath + email/password |
 | 0.10.3 | `>=0.1.0-rc.6 <0.3.0-0` | 2.18.6 | login/export flow covered by fake server; live login requires user-supplied credentials; asset download still depends on `/assets/by-id` proxy | adds optional email/password and `penpot_native_png`; credentials stored in profile; 45 tools, 42 tests |

@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { renderNativeFramePng } from './browser-shot.js'
+import { currentSignal } from './signal.js'
 import type {
   PenpotBackend,
   PenpotMedia,
@@ -26,6 +27,8 @@ import type {
 export interface ApiBackendOptions {
   apiUrl: string
   token: string
+  /** Cancellation signal for the tool execution; defaults to the ambient one. */
+  signal?: AbortSignal
   /** Injectable for tests. */
   fetchImpl?: typeof fetch
   /** Injectable for tests; production uses the headless render page. */
@@ -138,6 +141,7 @@ export function createApiBackend(options: ApiBackendOptions): PenpotBackend {
   const base = normalizeBase(options.apiUrl)
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
   const renderFrame = options.renderFramePng ?? renderNativeFramePng
+  const signal = options.signal ?? currentSignal()
   const headers = { authorization: `Token ${options.token}`, accept: 'application/json' }
 
   const rpc = async (command: string, body: Record<string, unknown> = {}): Promise<Response> => {
@@ -145,6 +149,7 @@ export function createApiBackend(options: ApiBackendOptions): PenpotBackend {
       method: 'POST',
       headers: { ...headers, 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     })
     if (!response.ok) {
       const text = await response.text().catch(() => '')
@@ -323,7 +328,7 @@ export function createApiBackend(options: ApiBackendOptions): PenpotBackend {
       form.set('is-local', String(isLocal ?? false))
       form.set('name', name ?? basename(path))
       form.set('content', new Blob([bytes], { type: mime }), basename(path))
-      const response = await fetchImpl(`${base}/api/rpc/command/upload-file-media-object`, { method: 'POST', headers, body: form })
+      const response = await fetchImpl(`${base}/api/rpc/command/upload-file-media-object`, { method: 'POST', headers, body: form, signal })
       if (!response.ok) {
         const text = await response.text().catch(() => '')
         throw new PenpotApiError(response.status, text.slice(0, 300).trim())
@@ -442,6 +447,7 @@ export function createApiBackend(options: ApiBackendOptions): PenpotBackend {
         method: 'POST',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
         body: JSON.stringify({ email, password }),
+        signal,
       })
       if (!loginResponse.ok) {
         const text = await loginResponse.text().catch(() => '')
@@ -472,7 +478,7 @@ export function createApiBackend(options: ApiBackendOptions): PenpotBackend {
         pageId,
         frameId,
         scale,
-      })
+      }, { signal })
     },
 
     async exportFile(fileId) {
@@ -492,7 +498,7 @@ export function createApiBackend(options: ApiBackendOptions): PenpotBackend {
       // Penpot serves the export from its own /assets route, which requires the
       // token. A presigned third-party URL must not receive that token.
       const sameOrigin = target.origin === new URL(base).origin
-      const download = await fetchImpl(target.toString(), sameOrigin ? { headers } : undefined)
+      const download = await fetchImpl(target.toString(), sameOrigin ? { headers, signal } : { signal })
       if (!download.ok) {
         throw new PenpotApiError(download.status, `the export download failed (${String(download.status)})`)
       }
@@ -506,7 +512,7 @@ export function createApiBackend(options: ApiBackendOptions): PenpotBackend {
       if (projectId !== undefined) form.set('project-id', projectId)
       if (fileId !== undefined) form.set('file-id', fileId)
       form.set('file', new Blob([bytes], { type: 'application/octet-stream' }), basename(path))
-      const response = await fetchImpl(`${base}/api/rpc/command/import-binfile`, { method: 'POST', headers, body: form })
+      const response = await fetchImpl(`${base}/api/rpc/command/import-binfile`, { method: 'POST', headers, body: form, signal })
       if (!response.ok) {
         const text = await response.text().catch(() => '')
         throw new PenpotApiError(response.status, text.slice(0, 300).trim())

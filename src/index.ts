@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import Schema from '@deepseek-ai/schemastery'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool as defineDshTool } from '@deepseek-ai/dsh-tools'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import { createApiBackend } from './api-backend.js'
 import type { PenpotBackend, PenpotFileData, PenpotPage, PenpotRef, PenpotShape } from './backend.js'
@@ -25,6 +25,7 @@ import { renderFrameSvg } from './render.js'
 import { createCircle, createFrame, createGroup, createImage, createRect, createText, ROOT_ID, updateTextShape } from './shapes.js'
 import type { TextStyle } from './shapes.js'
 import { registerPenpotSkill } from './skill.js'
+import { currentSignal, runWithSignal } from './signal.js'
 
 export const name = 'dsh-penpot'
 // `ctx.tools` and `ctx.skills` are declared services: Cordis refuses the
@@ -32,6 +33,26 @@ export const name = 'dsh-penpot'
 // services mounted. This is what makes the plugin load in a plain profile; the
 // skill provider registers the bundled `penpot` skill.
 export const inject = ['tools', 'skills']
+
+/**
+ * Wrap every tool body in its execution's cancellation signal. This shadows the
+ * imported helper so all registrations below carry `exec.signal` into the HTTP
+ * backend and both browser renderers without repeating the plumbing.
+ */
+const defineTool = ((options: never) => {
+  const source = options as unknown as {
+    execute?: (args: unknown, exec?: { signal?: AbortSignal }) => unknown
+  } & Record<string, unknown>
+  const execute = source.execute
+  const wrapped = {
+    ...source,
+    execute: (args: unknown, exec?: { signal?: AbortSignal }) => {
+      exec?.signal?.throwIfAborted()
+      return runWithSignal(exec?.signal, () => execute?.(args, exec))
+    },
+  }
+  return defineDshTool(wrapped as never)
+}) as unknown as typeof defineDshTool
 
 export const Config: Schema<PenpotPluginConfigInput, PenpotPluginConfig> = Schema.object({
   apiUrl: Schema.string().default('').volatile(),
@@ -100,7 +121,7 @@ export function apply(ctx: Context, config: PenpotPluginConfig): void {
     const apiUrl = config.apiUrl.get()
     const token = config.token.get()
     return apiUrl.length > 0 && token.length > 0
-      ? createApiBackend({ apiUrl, token })
+      ? createApiBackend({ apiUrl, token, signal: currentSignal() })
       : undefined
   }
   const requireBackend = (): PenpotBackend => {
@@ -1713,7 +1734,7 @@ export function apply(ctx: Context, config: PenpotPluginConfig): void {
       if (apiUrl.length === 0 || token.length === 0) throw new Error('Penpot is not configured')
       const base = apiUrl.replace(/\/+$/u, '').replace(/\/api\/rpc$/u, '')
       const url = `${base}/assets/by-id/${encodeURIComponent(args.assetId)}`
-      const response = await fetch(url, { headers: { authorization: `Token ${token}` } })
+      const response = await fetch(url, { headers: { authorization: `Token ${token}` }, signal: currentSignal() })
       if (!response.ok) throw new Error(`asset download failed: HTTP ${String(response.status)} (the deployment must proxy /assets/by-id/)`)
       const bytes = new Uint8Array(await response.arrayBuffer())
       await writeFile(args.path, bytes)

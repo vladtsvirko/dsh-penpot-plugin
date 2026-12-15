@@ -7,7 +7,7 @@ import { apply, inject } from '../src/index.js'
 
 interface RegisteredTool {
   name: string
-  execute: (args: Record<string, unknown>) => Promise<unknown>
+  execute: (args: Record<string, unknown>, exec?: { signal?: AbortSignal }) => Promise<unknown>
 }
 
 /** The plugin only needs ctx.tools.register; the rest of the host is irrelevant. */
@@ -109,6 +109,27 @@ describe('plugin surface', () => {
       backend: 'none',
       label: 'not configured (PENPOT_API_URL / PENPOT_ACCESS_TOKEN)',
     })
+  })
+
+  it('cancels a tool HTTP call through the execution signal', async () => {
+    const fake = await fakePenpot((_url, _body, response) => {
+      setTimeout(() => {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end('[]')
+      }, 250)
+    })
+    const tools = register({ apiUrl: fake.base, token: 'tok' })
+    const controller = new AbortController()
+    const pending = tools.get('penpot_teams')?.execute({}, { signal: controller.signal })
+    setTimeout(() => controller.abort(new Error('cancelled')), 25)
+    await expect(pending).rejects.toThrow(/cancelled|abort/i)
+  })
+
+  it('refuses a tool body that starts already cancelled', async () => {
+    const tools = register()
+    const controller = new AbortController()
+    controller.abort(new Error('already cancelled'))
+    await expect(tools.get('penpot_status')?.execute({}, { signal: controller.signal })).rejects.toThrow(/already cancelled/)
   })
 
   it('registers the shipped Penpot skill', async () => {

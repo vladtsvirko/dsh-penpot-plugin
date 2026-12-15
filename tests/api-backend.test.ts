@@ -36,6 +36,34 @@ afterEach(async () => {
   server = undefined
 })
 
+describe('cancellation', () => {
+  it('passes the execution signal to fetch and aborts the call', async () => {
+    const controller = new AbortController()
+    let seen: AbortSignal | undefined
+    const backend = createApiBackend({
+      apiUrl: 'http://penpot.example.test',
+      token: 'tok',
+      signal: controller.signal,
+      fetchImpl: (async (_url: string, init?: RequestInit) => {
+        seen = init?.signal ?? undefined
+        return await new Promise<Response>((_resolve, reject) => {
+          bySignal(init?.signal ?? undefined, () => reject(new Error('aborted by test')))
+        })
+      }) as typeof fetch,
+    })
+    const pending = backend.listTeams()
+    controller.abort()
+    await expect(pending).rejects.toThrow(/aborted/i)
+    expect(seen).toBe(controller.signal)
+  })
+})
+
+function bySignal(signal: AbortSignal | undefined, onAbort: () => void): void {
+  if (signal === undefined) return
+  if (signal.aborted) onAbort()
+  else signal.addEventListener('abort', onAbort, { once: true })
+}
+
 const json = (response: import('node:http').ServerResponse, body: unknown) => {
   response.writeHead(200, { 'content-type': 'application/json' })
   response.end(JSON.stringify(body))

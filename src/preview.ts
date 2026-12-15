@@ -13,6 +13,7 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { abortable, currentSignal } from './signal.js'
 
 export interface PngPreviewInput {
   svg: string
@@ -24,6 +25,8 @@ export interface PngPreviewInput {
 
 /** Render an SVG document to a PNG file with the configured browser. */
 export async function renderSvgToPng(input: PngPreviewInput): Promise<{ bytes: number }> {
+  const signal = currentSignal()
+  signal?.throwIfAborted()
   const directory = await mkdtemp(join(tmpdir(), 'penpot-frame-'))
   const svgPath = join(directory, 'frame.svg')
   try {
@@ -39,8 +42,9 @@ export async function renderSvgToPng(input: PngPreviewInput): Promise<{ bytes: n
       `--screenshot=${input.path}`,
       pathToFileURL(svgPath).toString(),
     ]
-    await new Promise<void>((resolve, reject) => {
-      execFile(input.browserPath, args, { timeout: 60_000 }, (error, _stdout, stderr) => {
+    let child: { kill: (signal?: NodeJS.Signals | number) => boolean } | undefined
+    const started = new Promise<void>((resolve, reject) => {
+      child = execFile(input.browserPath, args, { timeout: 60_000 }, (error, _stdout, stderr) => {
         if (error !== null) {
           reject(new Error(`headless browser failed: ${stderr.trim() || error.message}`))
           return
@@ -48,6 +52,15 @@ export async function renderSvgToPng(input: PngPreviewInput): Promise<{ bytes: n
         resolve()
       })
     })
+    const kill = (): void => {
+      child?.kill('SIGKILL')
+    }
+    signal?.addEventListener('abort', kill, { once: true })
+    try {
+      await abortable(started, signal)
+    } finally {
+      signal?.removeEventListener('abort', kill)
+    }
     const info = await stat(input.path)
     return { bytes: info.size }
   } finally {

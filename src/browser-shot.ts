@@ -16,6 +16,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { abortable, currentSignal } from './signal.js'
 
 export interface NativeFrameInput {
   browserPath: string
@@ -57,17 +58,18 @@ const freePort = async (): Promise<number> => {
   return port
 }
 
-const waitForDebugger = async (port: number): Promise<string> => {
+const waitForDebugger = async (port: number, signal: AbortSignal | undefined): Promise<string> => {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
-      const response = await fetch(`http://127.0.0.1:${String(port)}/json/list`)
+      const response = await fetch(`http://127.0.0.1:${String(port)}/json/list`, { signal })
       const targets = await response.json() as Array<Record<string, unknown>>
       const page = targets.find((target) => target['type'] === 'page')
       if (typeof page?.['webSocketDebuggerUrl'] === 'string') return page['webSocketDebuggerUrl']
-    } catch {
+    } catch (error) {
+      if (signal?.aborted === true) throw error
       // Chrome is still starting.
     }
-    await sleep(200)
+    await abortable(sleep(200), signal)
   }
   throw new Error('Chrome did not expose a DevTools endpoint')
 }
@@ -76,7 +78,12 @@ const waitForDebugger = async (port: number): Promise<string> => {
  * Render one Penpot frame using the deployment's render page. Returns PNG bytes
  * at `scale` device pixels per design pixel.
  */
-export async function renderNativeFramePng(input: NativeFrameInput): Promise<Uint8Array> {
+export async function renderNativeFramePng(
+  input: NativeFrameInput,
+  options?: { signal?: AbortSignal },
+): Promise<Uint8Array> {
+  const signal = options?.signal ?? currentSignal()
+  signal?.throwIfAborted()
   const WebSocketImpl = (globalThis as { WebSocket?: CdpSocketConstructor }).WebSocket
   if (WebSocketImpl === undefined) {
     throw new Error('native PNG export needs a Node runtime with the WebSocket client (Node 22+)')
@@ -99,12 +106,12 @@ export async function renderNativeFramePng(input: NativeFrameInput): Promise<Uin
   let nextId = 0
   const pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>()
   try {
-    const wsUrl = await waitForDebugger(port)
+    const wsUrl = await waitForDebugger(port, signal)
     socket = new WebSocketImpl(wsUrl)
-    await new Promise<void>((resolve, reject) => {
+    await abortable(new Promise<void>((resolve, reject) => {
       socket?.addEventListener('open', () => resolve(), { once: true })
       socket?.addEventListener('error', () => reject(new Error('could not connect to Chrome DevTools')), { once: true })
-    })
+    }), signal)
     socket.addEventListener('message', (event) => {
       const raw = typeof event.data === 'string' ? event.data : undefined
       if (raw === undefined) return
@@ -116,7 +123,7 @@ export async function renderNativeFramePng(input: NativeFrameInput): Promise<Uin
       if (message.error !== undefined) waiter.reject(new Error(message.error.message ?? 'Chrome DevTools command failed'))
       else waiter.resolve(message.result ?? {})
     })
-    const send = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => new Promise((resolve, reject) => {
+    const send = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => abortable(new Promise((resolve, reject) => {
       if (socket === undefined) {
         reject(new Error('Chrome DevTools is not connected'))
         return
@@ -124,7 +131,7 @@ export async function renderNativeFramePng(input: NativeFrameInput): Promise<Uin
       const id = ++nextId
       pending.set(id, { resolve, reject })
       socket.send(JSON.stringify({ id, method, params }))
-    })
+    }), signal)
 
     await send('Network.enable')
     await send('Page.enable')
@@ -144,7 +151,7 @@ export async function renderNativeFramePng(input: NativeFrameInput): Promise<Uin
     const selector = `#screenshot-${input.frameId}`
     let rect: { x: number; y: number; width: number; height: number } | undefined
     for (let attempt = 0; attempt < 60; attempt += 1) {
-      await sleep(500)
+      await abortable(sleep(500), signal)
       const evaluated = await send('Runtime.evaluate', {
         expression: `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
         returnByValue: true,
@@ -164,7 +171,7 @@ export async function renderNativeFramePng(input: NativeFrameInput): Promise<Uin
       awaitPromise: true,
       returnByValue: true,
     })
-    await sleep(300)
+    await abortable(sleep(300), signal)
     const shot = await send('Page.captureScreenshot', {
       format: 'png',
       fromSurface: true,
